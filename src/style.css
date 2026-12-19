@@ -849,21 +849,38 @@ body {
 
 .center-card-slot {
   width: 82px;
-  height: 112px;
-  perspective: 600px;
+  height: 115px;
+  perspective: 700px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
+/* ==================== AUTHENTIC PLAYING CARD UI ==================== */
 .poker-card {
-  width: 100%;
-  height: 100%;
-  border-radius: 12px;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 6px;
+  position: relative;
+  flex-shrink: 0;
+  aspect-ratio: 5 / 7;
+  border-radius: 10px;
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.7) inset;
   user-select: none;
-  animation: cardFlipIn 0.34s cubic-bezier(0.22, 1.25, 0.36, 1);
+  overflow: hidden;
+  animation: cardFlipIn 0.36s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+.poker-card-sm {
+  width: 82px;
+  height: 115px;
+}
+
+.poker-card-lg {
+  width: 148px;
+  height: 207px;
+  border-radius: 14px;
+  animation: dramaticFlip 0.48s cubic-bezier(0.2, 1.35, 0.35, 1);
 }
 
 @keyframes cardFlipIn {
@@ -877,87 +894,229 @@ body {
   }
 }
 
+/* Ornate Classic Poker Card Back */
 .card-back {
-  background: repeating-linear-gradient(
-    45deg,
-    #3b1c7a,
-    #3b1c7a 8px,
-    #4c2399 8px,
-    #4c2399 16px
-  );
-  border: 3px solid #f5d58c;
+  background: #fffcf5;
+  padding: 5px;
+}
+
+.poker-card-lg.card-back {
+  padding: 8px;
+}
+
+.card-back-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+  border: 1.5px solid #e6b85c;
+  background-color: #6b122b;
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 214, 130, 0.16) 0 2px,
+      transparent 2px 9px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 214, 130, 0.16) 0 2px,
+      transparent 2px 9px
+    );
+  display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.card-back-pattern {
+.card-back-medallion {
+  background: radial-gradient(circle, #38091b, #570d25);
+  border: 1.5px solid #f7cb6a;
+  border-radius: 999px;
+  padding: 6px 8px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  color: var(--gold);
-  font-weight: 900;
+  line-height: 1.05;
+  color: #ffe29a;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
 }
 
-.card-back-pattern span {
-  font-size: 1.7rem;
-}
-
-.card-back-pattern small {
+.card-back-medallion strong {
   font-size: 0.62rem;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.12em;
 }
 
+.back-suits {
+  font-size: 0.56rem;
+  letter-spacing: 2px;
+}
+
+/* Classic Linen Card Front */
 .card-front {
-  background: linear-gradient(160deg, #fffdf8, #f7ebd4);
-  border: 2px solid #ffffff;
+  background: linear-gradient(160deg, #ffffff 0%, #fcf8ef 65%, #f4ead6 100%);
+  border: 1.5px solid #e2d5bc;
 }
 
 .suit-red {
-  color: #e03131;
+  color: #d92626;
 }
 
 .suit-dark {
-  color: #1e1b2e;
+  color: #191a26;
 }
 
-.card-corner {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  font-weight: 900;
-  line-height: 1;
-}
-
-.card-corner.bottom {
-  justify-content: flex-end;
-  transform: rotate(180deg);
-}
-
-.card-rank {
-  font-size: 0.95rem;
-}
-
-.card-suit {
-  font-size: 0.8rem;
-}
-
-.card-center {
+/* Authentic Vertical Poker Corner Indices */
+.card-index {
+  position: absolute;
   display: flex;
   flex-direction: column;
   align-items: center;
-  line-height: 1.1;
-}
-
-.card-big-suit {
-  font-size: 1.7rem;
-}
-
-.card-rule-title {
-  font-size: 0.68rem;
+  line-height: 0.96;
+  font-family: Georgia, "Times New Roman", serif;
   font-weight: 900;
-  color: #2b1d45;
-  margin-top: 2px;
+  z-index: 3;
+}
+
+.card-index.top-left {
+  top: 4px;
+  left: 4px;
+}
+
+.card-index.bottom-right {
+  bottom: 4px;
+  right: 4px;
+  transform: rotate(180deg);
+}
+
+.poker-card-sm .idx-rank {
+  font-size: 0.78rem;
+  letter-spacing: -0.05em;
+}
+
+.poker-card-sm .idx-suit {
+  font-size: 0.66rem;
+}
+
+.poker-card-lg .card-index.top-left {
+  top: 7px;
+  left: 8px;
+}
+
+.poker-card-lg .card-index.bottom-right {
+  bottom: 7px;
+  right: 8px;
+}
+
+.poker-card-lg .idx-rank {
+  font-size: 1.32rem;
+  letter-spacing: -0.05em;
+}
+
+.poker-card-lg .idx-suit {
+  font-size: 1.05rem;
+}
+
+/* Center Face Frame & Real Pip Layouts */
+.card-face-frame {
+  position: absolute;
+  inset: 14% 21% 19% 21%;
+  border: 1px solid rgba(180, 155, 110, 0.28);
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.card-pip-field {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.card-pip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  line-height: 1;
+}
+
+.card-pip.pip-flip {
+  transform: translate(-50%, -50%) rotate(180deg);
+}
+
+.poker-card-sm .card-pip {
+  font-size: 0.68rem;
+}
+
+.poker-card-lg .card-pip {
+  font-size: 1.26rem;
+}
+
+.card-ace-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.poker-card-sm .ace-pip {
+  font-size: 2.15rem;
+}
+
+.poker-card-lg .ace-pip {
+  font-size: 3.9rem;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.14));
+}
+
+.card-court-art {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle, rgba(255, 207, 92, 0.22), rgba(217, 38, 38, 0.06));
+  border-radius: 4px;
+}
+
+.poker-card-sm .court-emblem {
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.poker-card-sm .court-suit {
+  font-size: 0.9rem;
+}
+
+.poker-card-lg .court-emblem {
+  font-size: 2.7rem;
+  line-height: 1;
+}
+
+.poker-card-lg .court-suit {
+  font-size: 1.65rem;
+}
+
+/* Crisp Drink-Rule Ribbon at Card Bottom */
+.card-rule-ribbon {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  background: rgba(25, 16, 46, 0.9);
+  color: #ffdf85;
+  border: 1px solid rgba(255, 207, 92, 0.55);
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 0.54rem;
+  font-weight: 800;
+  white-space: nowrap;
+  z-index: 4;
+  max-width: 84%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poker-card-lg .card-rule-ribbon {
+  bottom: 8px;
+  padding: 2px 11px;
+  font-size: 0.82rem;
 }
 
 .center-rule-caption {
@@ -1759,6 +1918,17 @@ body.self-penalized::after {
   }
 }
 
+.spotlight-panel {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  max-width: 340px;
+}
+
 .spotlight-content {
   position: relative;
   z-index: 2;
@@ -1767,32 +1937,125 @@ body.self-penalized::after {
   align-items: center;
   gap: 12px;
   text-align: center;
-  max-width: 320px;
+  width: 100%;
 }
 
-.poker-card-lg {
-  width: 132px;
-  height: 184px;
-  padding: 10px;
-  border-radius: 16px;
-  animation: dramaticFlip 0.48s cubic-bezier(0.2, 1.35, 0.35, 1);
+.spotlight-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
 }
 
-.poker-card-lg .card-rank {
-  font-size: 1.45rem;
+.spotlight-actions .btn {
+  padding: 11px 18px;
+  font-size: 0.92rem;
+  border-radius: 999px;
 }
 
-.poker-card-lg .card-suit {
-  font-size: 1.15rem;
-}
-
-.poker-card-lg .card-big-suit {
-  font-size: 3rem;
-}
-
-.poker-card-lg .card-rule-title {
-  font-size: 0.95rem;
+.spotlight-min-btn {
   margin-top: 4px;
+  border-radius: 999px;
+  opacity: 0.88;
+}
+
+.spotlight-timer-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.95rem;
+  font-weight: 900;
+  color: var(--gold);
+  background: rgba(255, 207, 92, 0.14);
+  border: 1px solid rgba(255, 207, 92, 0.45);
+  border-radius: 999px;
+  padding: 4px 14px;
+}
+
+.spotlight-radar-wrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.spotlight-radar-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  border: 3px solid var(--sky);
+  animation: shockRipple 1.4s ease-out infinite;
+}
+
+/* ==================== HOST DRAG SORTING & ADVANCED WSS ==================== */
+.drag-handle {
+  border: 0;
+  background: transparent;
+  color: var(--gold);
+  font-size: 1.05rem;
+  padding: 4px 6px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.member-item.dragging {
+  background: rgba(255, 207, 92, 0.24);
+  border: 1px solid var(--gold);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  transform: scale(1.02);
+  position: relative;
+  z-index: 10;
+}
+
+.member-item.drag-over {
+  border-top: 2px solid var(--mint);
+}
+
+.advanced-net {
+  margin-top: 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.14);
+  padding-top: 8px;
+}
+
+.advanced-net summary {
+  font-size: 0.78rem;
+  color: var(--gold);
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.advanced-net-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mono-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.verdict-bar {
+  cursor: pointer;
 }
 
 @keyframes dramaticFlip {

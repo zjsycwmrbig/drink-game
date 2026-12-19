@@ -337,33 +337,79 @@ export function renderAvatarSVG(
   `;
 }
 
+const PIP_LAYOUTS = {
+  "2": [[50, 24], [50, 76, true]],
+  "3": [[50, 20], [50, 50], [50, 80, true]],
+  "4": [[32, 24], [68, 24], [32, 76, true], [68, 76, true]],
+  "5": [[32, 22], [68, 22], [50, 50], [32, 78, true], [68, 78, true]],
+  "6": [[32, 20], [68, 20], [32, 50], [68, 50], [32, 80, true], [68, 80, true]],
+  "7": [[32, 19], [68, 19], [50, 35], [32, 52], [68, 52], [32, 81, true], [68, 81, true]],
+  "8": [[32, 18], [68, 18], [50, 34], [32, 50], [68, 50], [50, 66, true], [32, 82, true], [68, 82, true]],
+  "9": [[32, 17], [68, 17], [32, 39], [68, 39], [50, 50], [32, 61, true], [68, 61, true], [32, 83, true], [68, 83, true]],
+  "10": [[32, 16], [68, 16], [50, 29], [32, 41], [68, 41], [32, 59, true], [68, 59, true], [50, 71, true], [32, 84, true], [68, 84, true]],
+};
+
+function renderCardCenterArt(card) {
+  if (card.rank === "A") {
+    return `
+      <div class="card-ace-art">
+        <span class="ace-pip">${card.symbol}</span>
+      </div>
+    `;
+  }
+  if (card.rank === "J" || card.rank === "Q" || card.rank === "K") {
+    const icon = card.rank === "K" ? "👑" : card.rank === "Q" ? "👸" : "🛡️";
+    return `
+      <div class="card-court-art">
+        <span class="court-emblem">${icon}</span>
+        <span class="court-suit">${card.symbol}</span>
+      </div>
+    `;
+  }
+  const coords = PIP_LAYOUTS[card.rank] || [[50, 50]];
+  const pips = coords
+    .map(
+      ([x, y, flip]) =>
+        `<span class="card-pip ${flip ? "pip-flip" : ""}" style="left:${x}%;top:${y}%;">${card.symbol}</span>`
+    )
+    .join("");
+  return `<div class="card-pip-field">${pips}</div>`;
+}
+
 export function renderPlayingCardHTML(card, rule, { large = false } = {}) {
-  const sizeClass = large ? "poker-card-lg" : "";
+  const sizeClass = large ? "poker-card-lg" : "poker-card-sm";
   if (!card) {
     return `
       <div class="poker-card card-back ${sizeClass}">
-        <div class="card-back-pattern">
-          <span>🃏</span>
-          <small>DRINK</small>
+        <div class="card-back-inner">
+          <div class="card-back-medallion">
+            <span class="back-suits">♠♥</span>
+            <strong>DRINK</strong>
+            <span class="back-suits">♣♦</span>
+          </div>
         </div>
       </div>
     `;
   }
   const colorClass = card.color === "red" ? "suit-red" : "suit-dark";
+  const ruleBadge = rule?.title
+    ? `<div class="card-rule-ribbon">${rule.title}</div>`
+    : "";
+
   return `
     <div class="poker-card card-front ${colorClass} ${sizeClass}">
-      <div class="card-corner top">
-        <span class="card-rank">${card.rank}</span>
-        <span class="card-suit">${card.symbol}</span>
+      <div class="card-index top-left">
+        <span class="idx-rank">${card.rank}</span>
+        <span class="idx-suit">${card.symbol}</span>
       </div>
-      <div class="card-center">
-        <div class="card-big-suit">${card.symbol}</div>
-        <div class="card-rule-title">${rule?.title || ""}</div>
+      <div class="card-face-frame">
+        ${renderCardCenterArt(card)}
       </div>
-      <div class="card-corner bottom">
-        <span class="card-rank">${card.rank}</span>
-        <span class="card-suit">${card.symbol}</span>
+      <div class="card-index bottom-right">
+        <span class="idx-rank">${card.rank}</span>
+        <span class="idx-suit">${card.symbol}</span>
       </div>
+      ${ruleBadge}
     </div>
   `;
 }

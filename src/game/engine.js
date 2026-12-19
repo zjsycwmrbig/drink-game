@@ -312,6 +312,26 @@ export class DrinkGameEngine {
     return { ok: true };
   }
 
+  reorderPlayerSeat(actorUid, fromIndex, toIndex) {
+    if (actorUid !== this.hostUid) return { ok: false, error: "仅房主可拖动排序" };
+    if (this.state.phase !== "LOBBY") return { ok: false, error: "开局前才可调整座次环" };
+    const n = this.state.players.length;
+    if (
+      !Number.isInteger(fromIndex) ||
+      !Number.isInteger(toIndex) ||
+      fromIndex < 0 ||
+      fromIndex >= n ||
+      toIndex < 0 ||
+      toIndex >= n ||
+      fromIndex === toIndex
+    ) {
+      return { ok: true };
+    }
+    const [moved] = this.state.players.splice(fromIndex, 1);
+    this.state.players.splice(toIndex, 0, moved);
+    return { ok: true };
+  }
+
   // ---------- Game Lifecycle ----------
 
   startGame(actorUid, customDeck = null) {

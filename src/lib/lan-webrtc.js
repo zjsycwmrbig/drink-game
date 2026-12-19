@@ -291,6 +291,7 @@ export class LanPeer {
     maxPlayers = 2,
     maxCodeLength = 4,
     brokerUrl = DEFAULT_BROKER_URL,
+    forceRelay = false,
     onMessage,
     onStatus,
     onPeerJoin,
@@ -301,6 +302,7 @@ export class LanPeer {
     this.maxPlayers = Math.max(2, Number(maxPlayers) || 2);
     this.maxCodeLength = Math.max(1, Number(maxCodeLength) || 4);
     this.brokerUrl = normalizeBrokerUrl(brokerUrl);
+    this.forceRelay = Boolean(forceRelay);
 
     this.onMessage = onMessage || (() => {});
     this.onStatus = onStatus || (() => {});
@@ -700,6 +702,16 @@ export class LanPeer {
         }
 
         const slot = this._createPeerSlot(msg.from);
+        if (this.forceRelay) {
+          slot.transport = "relay";
+          this.mqtt?.publish(this.topic, {
+            kind: "use-relay",
+            from: this.clientId,
+            to: slot.id,
+          });
+          this._markSlotConnected(slot, "高级跨网模式：已通过 WSS 主机直连");
+          return;
+        }
         this._emitDiag("negotiating", "发现玩家加入，正在建立局域网 P2P 通道...");
 
         const hasRtc = this._initRtcForSlot(slot);

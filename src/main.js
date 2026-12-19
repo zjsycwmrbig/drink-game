@@ -59,8 +59,13 @@ const el = {
   btnCreateRoom: document.getElementById("btn-create-room"),
   roomCodeInput: document.getElementById("room-code-input"),
   btnJoinRoom: document.getElementById("btn-join-room"),
+  advancedNetDetails: document.getElementById("advanced-net-details"),
+  customWssInput: document.getElementById("custom-wss-input"),
+  forceRelayCheckbox: document.getElementById("force-relay-checkbox"),
+  btnShareLink: document.getElementById("btn-share-link"),
   btnCopyCode: document.getElementById("btn-copy-code"),
   btnLeaveRoom: document.getElementById("btn-leave-room"),
+  lobbyOrderHint: document.getElementById("lobby-order-hint"),
   lobbyDiagBar: document.getElementById("lobby-diag-bar"),
   lobbyRingCard: document.getElementById("lobby-ring-card"),
   lobbyCount: document.getElementById("lobby-count"),
@@ -76,6 +81,7 @@ const el = {
   gameRttPill: document.getElementById("game-rtt-pill"),
   gameRound: document.getElementById("game-round"),
   gameRemaining: document.getElementById("game-remaining"),
+  btnGameShare: document.getElementById("btn-game-share"),
   btnGameStats: document.getElementById("btn-game-stats"),
   btnGameRules: document.getElementById("btn-game-rules"),
   btnGameSound: document.getElementById("btn-game-sound"),
@@ -131,6 +137,8 @@ const el = {
   sheetBody: document.getElementById("sheet-body"),
   spotlightOverlay: document.getElementById("spotlight-overlay"),
   spotlightContent: document.getElementById("spotlight-content"),
+  spotlightActions: document.getElementById("spotlight-actions"),
+  btnSpotlightMinimize: document.getElementById("btn-spotlight-minimize"),
   toast: document.getElementById("toast"),
 };
 
@@ -147,6 +155,11 @@ let profile = {
   avatarId: "z_dragon",
 };
 
+let netConfig = {
+  customWss: "",
+  forceRelay: false,
+};
+
 let activeAvatarPack = "zodiac";
 let role = "none"; // "none" | "host" | "guest"
 let roomCode = "";
@@ -158,11 +171,13 @@ let viewState = null; // Public/viewer-scoped state rendered on UI
 let activeLadyPrompt = null; // { penaltyId, ladyUid, victimName, amountLabel, cups }
 let lastInteractTs = 0;
 let toastTimer = null;
-let spotlightTimer = null;
 let lastRenderedCardId = null;
 let lastAppliedRev = 0;
 let actionLockUntil = 0;
 let verdictTickTimer = null;
+let currentStageKey = "";
+let dismissedStageKey = "";
+let dragState = null;
 
 function showToast(msg) {
   el.toast.textContent = msg;
@@ -186,6 +201,11 @@ function saveProfile() {
   storage.save(profile, "profile");
 }
 
+function saveNetConfig() {
+  if (!storage) return;
+  storage.save(netConfig, "netConfig");
+}
+
 function loadProfile() {
   if (!storage) return;
   const saved = storage.load("profile");
@@ -198,20 +218,48 @@ function loadProfile() {
     saveProfile();
   }
   activeAvatarPack = getAvatarById(profile.avatarId).pack || "zodiac";
+
+  const savedNet = storage.load("netConfig");
+  if (savedNet && typeof savedNet === "object") {
+    netConfig.customWss = typeof savedNet.customWss === "string" ? savedNet.customWss : "";
+    netConfig.forceRelay = Boolean(savedNet.forceRelay);
+  }
 }
 
-function showSpotlight(htmlContent, durationMs = 1750) {
-  el.spotlightContent.innerHTML = htmlContent;
-  el.spotlightOverlay.classList.remove("hidden");
-  clearTimeout(spotlightTimer);
-  spotlightTimer = setTimeout(() => {
-    el.spotlightOverlay.classList.add("hidden");
-  }, durationMs);
+function buildShareUrl() {
+  const url = new URL(location.href);
+  url.search = "";
+  url.hash = "";
+  if (roomCode) url.searchParams.set("room", roomCode);
+  if (netConfig.customWss.trim()) {
+    url.searchParams.set("wss", netConfig.customWss.trim());
+  }
+  if (netConfig.forceRelay) {
+    url.searchParams.set("relay", "1");
+  }
+  return url.toString();
 }
 
-function hideSpotlight() {
-  clearTimeout(spotlightTimer);
+async function copyShareLink() {
+  if (!roomCode) return;
+  const shareUrl = buildShareUrl();
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    showToast("🔗 邀请链接已复制！好友点击即可直接进房");
+  } catch {
+    showToast(`链接：${shareUrl}`);
+  }
+}
+
+function minimizeStageOverlay() {
+  if (currentStageKey) dismissedStageKey = currentStageKey;
   el.spotlightOverlay.classList.add("hidden");
+}
+
+function reopenStageOverlay() {
+  if (!currentStageKey) return;
+  dismissedStageKey = "";
+  render();
 }
 
 // ==================== HOST SYNC & ACTION DISPATCH ====================
@@ -298,6 +346,9 @@ function processHostAction(senderUid, action) {
       break;
     case "move-seat":
       res = engine.movePlayerSeat(senderUid, action.targetUid, action.delta);
+      break;
+    case "reorder-seat":
+      res = engine.reorderPlayerSeat(senderUid, action.fromIndex, action.toIndex);
       break;
     case "start-game":
       res = engine.startGame(senderUid);
@@ -399,38 +450,11 @@ function processHostAction(senderUid, action) {
 
 function handleFxEvent(fx) {
   if (!fx) return;
-  if (fx.kind === "card-draw" && fx.card) {
+  if (fx.kind === "card-draw") {
     sfx.cardFlip();
-    const rule = CARD_RULES[fx.card.rank];
-    const drawer = viewState?.players?.find((p) => p.uid === viewState.currentCard?.drawnByUid);
-    const drawerName = drawer ? `${drawer.name} 抽到了` : "抽到了";
-    showSpotlight(
-      `
-        ${renderPlayingCardHTML(fx.card, rule, { large: true })}
-        <div class="spotlight-headline">${escapeHtml(drawerName)} ${fx.card.symbol}${fx.card.rank} · ${escapeHtml(rule?.title || "")}</div>
-        <div class="spotlight-desc">${escapeHtml(rule?.desc || "")}</div>
-      `,
-      1850
-    );
   } else if (fx.kind === "penalty-alert") {
     sfx.penalty();
     if (fx.targetUid === profile.uid) vibrate([140, 60, 140, 60, 180]);
-    const victim = viewState?.players?.find((p) => p.uid === fx.targetUid);
-    const pen = viewState?.activeInterrupt?.penalty || viewState?.pendingPenalty;
-    if (victim && pen) {
-      const cardMarkup = fx.card
-        ? renderPlayingCardHTML(fx.card, CARD_RULES[fx.card.rank], { large: false })
-        : "";
-      showSpotlight(
-        `
-          ${cardMarkup}
-          <div class="spotlight-victim-avatar">${renderAvatarSVG(victim.avatarId, { dizzy: true })}</div>
-          <div class="spotlight-headline">🍺 轮到 ${escapeHtml(victim.name)} 喝【${escapeHtml(pen.amount?.label || "一杯")}】！</div>
-          <div class="spotlight-desc">${escapeHtml(pen.reason || "")}</div>
-        `,
-        2100
-      );
-    }
   } else if (fx.kind === "dodge-four") {
     sfx.dodge();
     const victim = viewState?.players?.find((p) => p.uid === fx.targetUid);
@@ -438,14 +462,6 @@ function handleFxEvent(fx) {
   } else if (fx.kind === "nose-alarm") {
     sfx.alarm();
     vibrate([150, 80, 150, 80, 220]);
-    showSpotlight(
-      `
-        <div style="font-size:4rem;">👃</div>
-        <div class="spotlight-headline">捂鼻子警报！！</div>
-        <div class="spotlight-desc">快捂鼻子！最后一个没捂的人喝一杯！</div>
-      `,
-      1700
-    );
   } else if (fx.kind === "psycho-caught") {
     sfx.psycho();
     if (fx.toUid === profile.uid) {
@@ -481,8 +497,10 @@ function cleanupConnection() {
   activeLadyPrompt = null;
   lastAppliedRev = 0;
   actionLockUntil = 0;
+  currentStageKey = "";
+  dismissedStageKey = "";
   document.body.classList.remove("self-penalized");
-  hideSpotlight();
+  el.spotlightOverlay.classList.add("hidden");
   closeSheet();
 }
 
@@ -495,6 +513,8 @@ function setupLanPeer(targetRole) {
     repoId,
     maxPlayers: MAX_PLAYERS,
     maxCodeLength: 4,
+    brokerUrl: netConfig.customWss.trim() || undefined,
+    forceRelay: netConfig.forceRelay,
     onDiagnostics: (info) => {
       lanTransport = info.transport || "none";
       lanRttMs = info.rttMs ?? null;
@@ -944,6 +964,10 @@ function renderLobby() {
   if (document.activeElement !== el.myNameInput) {
     el.myNameInput.value = profile.name;
   }
+  if (document.activeElement !== el.customWssInput) {
+    el.customWssInput.value = netConfig.customWss;
+  }
+  el.forceRelayCheckbox.checked = netConfig.forceRelay;
   renderAvatarPicker();
 
   const statusText = {
@@ -988,6 +1012,9 @@ function renderLobby() {
   el.btnStartGame.classList.toggle("hidden", !isHost);
   el.btnStartGame.disabled = viewState.players.length < 2;
   el.guestWaitHint.classList.toggle("hidden", isHost);
+  el.lobbyOrderHint.textContent = isHost
+    ? "你是房主：可按住左侧 ☰ 上下拖动排序（或点 ↑↓），将 #1 → #N 顺时针环座与现实座位对齐。"
+    : "仅房主可拖动调整环座顺序；等待房主确认座次并开局。";
 
   renderOrbitOverlay(el.lobbyOrbitSvg, viewState, { isLobby: true });
   renderRingSeats(el.lobbyRingSeats, viewState, {
@@ -999,6 +1026,9 @@ function renderLobby() {
     .map((p, idx) => {
       const canEditName = isHost || p.uid === profile.uid;
       const tags = `${p.isHost ? "👑" : ""}${p.isVirtual ? "🤖" : ""}${!p.online ? " (离线)" : ""}`;
+      const dragHandle = isHost
+        ? `<button class="drag-handle" type="button" data-drag-idx="${idx}" title="按住上下拖动排序" aria-label="拖动排序">☰</button>`
+        : "";
       const hostCtrls = isHost
         ? `
           <div class="member-controls">
@@ -1013,7 +1043,8 @@ function renderLobby() {
         `
         : "";
       return `
-        <li class="member-item">
+        <li class="member-item" data-member-idx="${idx}">
+          ${dragHandle}
           <span class="member-seat-no">#${idx + 1}</span>
           <div class="member-mini-avatar">${renderAvatarSVG(p.avatarId)}</div>
           <input
@@ -1269,6 +1300,162 @@ function renderGameTable() {
     viewState.phase !== "DECK_EMPTY";
   el.handBtn8.disabled = !canPlay8;
   el.handBtn8.classList.toggle("has-card", myHand.toilet > 0);
+
+  // Persistent Full-Screen Draw & Verdict Stage Overlay (stays open until tapped)
+  renderFullScreenStage({
+    currentP,
+    isHost,
+    intr,
+    mg,
+    activePen,
+    activePenaltyLabel,
+    verdictStartTs,
+  });
+}
+
+function renderFullScreenStage({
+  currentP,
+  isHost,
+  intr,
+  mg,
+  activePen,
+  activePenaltyLabel,
+  verdictStartTs,
+}) {
+  const phase = viewState.phase;
+  const curCard = viewState.currentCard;
+  const rule = curCard ? CARD_RULES[curCard.rank] : null;
+  const drawer = curCard
+    ? viewState.players.find((p) => p.uid === curCard.drawnByUid)
+    : currentP;
+  const canControlCurrent =
+    drawer?.uid === profile.uid || isHost;
+
+  let stageKey = "";
+  let contentHtml = "";
+  let actionsHtml = "";
+
+  if (intr && intr.type === "NOSE_TOUCH") {
+    const actor = viewState.players.find((p) => p.uid === intr.actorUid);
+    if (!intr.penalty) {
+      stageKey = `nose-pick:${intr.startedAt}`;
+      contentHtml = `
+        <div class="spotlight-radar-wrap"><div style="font-size:3.6rem;">👃</div></div>
+        <div class="spotlight-headline">捂鼻子警报！！</div>
+        <div class="spotlight-desc">${escapeHtml(actor?.name || "")} 发动了 5 号捂鼻子！全员立刻捂鼻子，等待点选最慢的人！</div>
+        <div id="stage-timer-pill" class="spotlight-timer-pill">${formatElapsed(intr.startedAt)}</div>
+      `;
+      if (intr.actorUid === profile.uid || isHost) {
+        actionsHtml = `<button class="btn btn-accent" type="button" data-stage-op="nose-pick">🎯 点选最慢的人</button>`;
+      }
+    } else {
+      const loser = viewState.players.find((p) => p.uid === intr.penalty.targetUid);
+      stageKey = `nose-pen:${intr.penalty.id}`;
+      contentHtml = `
+        <div class="spotlight-victim-avatar">${renderAvatarSVG(loser?.avatarId, { dizzy: true })}</div>
+        <div class="spotlight-headline">🍺 ${escapeHtml(loser?.name || "")} 喝一杯！</div>
+        <div class="spotlight-desc">${escapeHtml(intr.penalty.reason)}</div>
+      `;
+      if (intr.penalty.targetUid === profile.uid || isHost) {
+        const fourBtn = intr.penalty.canUseFour
+          ? `<button class="btn btn-primary" type="button" data-stage-op="resolve-four">🛡️ 打出 4 免喝</button>`
+          : "";
+        actionsHtml = `<button class="btn btn-accent" type="button" data-stage-op="resolve-drink">🍺 确认喝了</button>${fourBtn}`;
+      }
+    }
+  } else if (phase === "PENALTY_RESOLVE" && activePen) {
+    const victim = viewState.players.find((p) => p.uid === activePen.targetUid);
+    stageKey = `pen:${activePen.id}`;
+    const cardHtml =
+      curCard && (curCard.rank === "J" || curCard.rank === "Q" || curCard.rank === "K" || curCard.rank === "A")
+        ? renderPlayingCardHTML(curCard, rule, { large: false })
+        : "";
+    contentHtml = `
+      ${cardHtml}
+      <div class="spotlight-victim-avatar">${renderAvatarSVG(victim?.avatarId, { dizzy: true })}</div>
+      <div class="spotlight-headline">🍺 轮到 ${escapeHtml(victim?.name || "")} 喝【${escapeHtml(activePenaltyLabel)}】！</div>
+      <div class="spotlight-desc">${escapeHtml(activePen.reason)}</div>
+    `;
+    if (activePen.targetUid === profile.uid || isHost) {
+      const fourBtn = activePen.canUseFour
+        ? `<button class="btn btn-primary" type="button" data-stage-op="resolve-four">🛡️ 打出 4 免喝</button>`
+        : "";
+      actionsHtml = `<button class="btn btn-accent" type="button" data-stage-op="resolve-drink">🍺 确认喝了</button>${fourBtn}`;
+    }
+  } else if (phase === "CARD_ACK" && curCard) {
+    stageKey = `ack:${viewState.round}:${curCard.id}`;
+    contentHtml = `
+      ${renderPlayingCardHTML(curCard, rule, { large: true })}
+      <div class="spotlight-headline">${escapeHtml(drawer?.name || "")} 抽到 ${curCard.symbol}${curCard.rank} · ${escapeHtml(rule?.title || "")}</div>
+      <div class="spotlight-desc">${escapeHtml(rule?.desc || "")}</div>
+    `;
+    if (canControlCurrent) {
+      actionsHtml = `<button class="btn btn-accent" type="button" data-stage-op="ack">知道了，下一位 →</button>`;
+    }
+  } else if (phase === "PICK_TARGET" && curCard) {
+    stageKey = `pick-a:${viewState.round}:${curCard.id}`;
+    contentHtml = `
+      ${renderPlayingCardHTML(curCard, rule, { large: true })}
+      <div class="spotlight-headline">🎯 ${escapeHtml(drawer?.name || "")} 抽到 A · 指定喝！</div>
+      <div class="spotlight-desc">等待 ${escapeHtml(drawer?.name || "")} 点名 1 位在环成员喝一杯...</div>
+    `;
+    if (canControlCurrent) {
+      actionsHtml = `<button class="btn btn-accent" type="button" data-stage-op="open-pick-a">🎯 选择受罚成员</button>`;
+    }
+  } else if (phase === "MINIGAME_SETUP" && curCard && mg) {
+    stageKey = `mg-setup:${viewState.round}:${curCard.id}`;
+    const isSeven = mg.type === "SEVEN";
+    contentHtml = `
+      ${renderPlayingCardHTML(curCard, rule, { large: true })}
+      <div class="spotlight-headline">${isSeven ? "👏 全员逢七过" : "🌳 全员逛三园"}</div>
+      <div class="spotlight-desc">等待 ${escapeHtml(drawer?.name || "")} ${isSeven ? "设定起始数字..." : "选定逛三园主题..."}</div>
+    `;
+    if (canControlCurrent) {
+      actionsHtml = `<button class="btn btn-accent" type="button" data-stage-op="open-mg-setup">${isSeven ? "👏 选起始数字" : "🌳 选逛三园主题"}</button>`;
+    }
+  } else if (phase === "MINIGAME_ACTIVE" && mg) {
+    const owner = viewState.players.find((p) => p.uid === mg.ownerUid);
+    stageKey = `mg-active:${viewState.round}:${mg.type}:${mg.topic || mg.startNum}`;
+    const isSeven = mg.type === "SEVEN";
+    contentHtml = `
+      <div class="spotlight-radar-wrap">${renderAvatarSVG(owner?.avatarId, { excited: true })}</div>
+      <div class="spotlight-headline">${
+        isSeven ? `👏 逢七过：从 ${mg.startNum} 开始` : `🌳 逛三园：${escapeHtml(mg.topic)}`
+      }</div>
+      <div class="spotlight-desc">${
+        isSeven
+          ? "全员顺次报数，遇到 7 的倍数或含 7 的数字必须拍手！出错者受罚！"
+          : "全员轮流报出不重复的主题名词！卡壳或重复者受罚！"
+      }</div>
+      ${verdictStartTs ? `<div id="stage-timer-pill" class="spotlight-timer-pill">${formatElapsed(verdictStartTs)}</div>` : ""}
+    `;
+    if (mg.ownerUid === profile.uid || isHost) {
+      actionsHtml = `<button class="btn btn-accent" type="button" data-stage-op="open-mg-loser">${isSeven ? "🎯 选谁出错了" : "🎯 选谁断掉了"}</button>`;
+    }
+  } else if (phase === "K_CHOOSE_AMOUNT" && curCard) {
+    stageKey = `k-amt:${viewState.round}:${curCard.id}`;
+    const curAmt = viewState.statuses.nextKingAmount?.label || "半杯";
+    contentHtml = `
+      ${renderPlayingCardHTML(curCard, rule, { large: true })}
+      <div class="spotlight-headline">👑 ${escapeHtml(drawer?.name || "")} 抽到国王 K！</div>
+      <div class="spotlight-desc">本轮需喝下当前国王酒量【<strong>${escapeHtml(curAmt)}</strong>】，并指定下一位抽到 K 的人喝多少！</div>
+    `;
+    if (canControlCurrent) {
+      actionsHtml = `<button class="btn btn-accent" type="button" data-stage-op="open-k-amt">👑 指定下张 K 酒量</button>`;
+    }
+  }
+
+  currentStageKey = stageKey;
+  const shouldShow =
+    Boolean(stageKey) &&
+    dismissedStageKey !== stageKey &&
+    el.sheetBackdrop.classList.contains("hidden");
+
+  el.spotlightOverlay.classList.toggle("hidden", !shouldShow);
+  if (shouldShow) {
+    el.spotlightContent.innerHTML = contentHtml;
+    el.spotlightActions.innerHTML = actionsHtml;
+  }
 }
 
 function renderCenterControls(currentP, isHost) {
@@ -1397,11 +1584,15 @@ function updateVerdictTimer(startTs) {
     el.verdictTimer.classList.add("hidden");
     return;
   }
+  const tick = () => {
+    const str = formatElapsed(startTs);
+    el.verdictTimer.textContent = str;
+    const stagePill = document.getElementById("stage-timer-pill");
+    if (stagePill) stagePill.textContent = str;
+  };
   el.verdictTimer.classList.remove("hidden");
-  el.verdictTimer.textContent = formatElapsed(startTs);
-  verdictTickTimer = setInterval(() => {
-    el.verdictTimer.textContent = formatElapsed(startTs);
-  }, 1000);
+  tick();
+  verdictTickTimer = setInterval(tick, 1000);
 }
 
 function render() {
@@ -1430,13 +1621,132 @@ function bindEvents() {
   el.btnLobbyRules.addEventListener("click", openRulesSheet);
   el.btnGameRules.addEventListener("click", openRulesSheet);
   el.btnGameStats.addEventListener("click", openLeaderboardSheet);
+  el.btnGameShare.addEventListener("click", copyShareLink);
+  el.btnShareLink.addEventListener("click", copyShareLink);
   el.logTicker.addEventListener("click", openLogsSheet);
 
   el.sheetClose.addEventListener("click", closeSheet);
   el.sheetBackdrop.addEventListener("click", (ev) => {
     if (ev.target === el.sheetBackdrop) closeSheet();
   });
-  el.spotlightOverlay.addEventListener("click", hideSpotlight);
+
+  // Full-Screen Draw & Verdict Stage: tap backdrop or minimize button to return to round table
+  el.btnSpotlightMinimize.addEventListener("click", minimizeStageOverlay);
+  el.spotlightOverlay.addEventListener("click", (ev) => {
+    if (ev.target === el.spotlightOverlay) {
+      minimizeStageOverlay();
+    }
+  });
+  el.verdictBar.addEventListener("click", reopenStageOverlay);
+  el.centerCardSlot.addEventListener("click", () => {
+    if (currentStageKey) reopenStageOverlay();
+  });
+
+  // Full-Screen Stage direct action buttons
+  el.spotlightActions.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-stage-op]");
+    if (!btn) return;
+    const op = btn.dataset.stageOp;
+    const activePen = viewState?.activeInterrupt?.penalty || viewState?.pendingPenalty;
+    if (op === "ack") {
+      executeAction({ kind: "ack-card" });
+    } else if (op === "resolve-drink") {
+      executeAction({ kind: "resolve-penalty", penaltyId: activePen?.id, useFour: false });
+    } else if (op === "resolve-four") {
+      executeAction({ kind: "resolve-penalty", penaltyId: activePen?.id, useFour: true });
+    } else if (op === "open-pick-a") {
+      minimizeStageOverlay();
+      openTargetPickerSheet({
+        title: "🎯 A · 指定喝",
+        subtitle: "选择环内 1 位成员接受惩罚（一杯）：",
+        onSelect: (uid) => executeAction({ kind: "pick-a", targetUid: uid }),
+      });
+    } else if (op === "open-mg-setup") {
+      minimizeStageOverlay();
+      openMinigameSetupSheet();
+    } else if (op === "open-mg-loser") {
+      minimizeStageOverlay();
+      const isSeven = viewState?.activeMinigame?.type === "SEVEN";
+      openTargetPickerSheet({
+        title: isSeven ? "👏 逢七过结算" : "🌳 逛三园结算",
+        subtitle: isSeven ? "点选是谁报数/拍手出错了：" : "点选是谁卡壳或重复断掉了：",
+        onSelect: (uid) => executeAction({ kind: "finish-minigame", loserUid: uid }),
+      });
+    } else if (op === "open-k-amt") {
+      minimizeStageOverlay();
+      openKingAmountSheet();
+    } else if (op === "nose-pick") {
+      minimizeStageOverlay();
+      openTargetPickerSheet({
+        title: "👃 捂鼻子结算",
+        subtitle: "点选最后一个没捂鼻子的人：",
+        onSelect: (uid) => executeAction({ kind: "pick-5-loser", loserUid: uid }),
+      });
+    }
+  });
+
+  // Advanced WSS mode config persistence
+  el.customWssInput.addEventListener("change", () => {
+    netConfig.customWss = el.customWssInput.value.trim();
+    saveNetConfig();
+  });
+  el.forceRelayCheckbox.addEventListener("change", () => {
+    netConfig.forceRelay = el.forceRelayCheckbox.checked;
+    saveNetConfig();
+  });
+
+  // Host-only Touch & Mouse Pointer Drag-and-Drop Reordering in Lobby
+  el.lobbyMemberList.addEventListener("pointerdown", (ev) => {
+    if (role !== "host") return;
+    const handle = ev.target.closest("button[data-drag-idx]");
+    if (!handle) return;
+    ev.preventDefault();
+    const fromIndex = Number(handle.dataset.dragIdx);
+    const li = handle.closest(".member-item");
+    if (!li || !Number.isInteger(fromIndex)) return;
+
+    handle.setPointerCapture?.(ev.pointerId);
+    li.classList.add("dragging");
+    dragState = { fromIndex, toIndex: fromIndex, pointerId: ev.pointerId, li };
+  });
+
+  el.lobbyMemberList.addEventListener("pointermove", (ev) => {
+    if (!dragState || ev.pointerId !== dragState.pointerId) return;
+    const items = Array.from(el.lobbyMemberList.querySelectorAll(".member-item"));
+    let targetIdx = dragState.fromIndex;
+    items.forEach((item, idx) => {
+      item.classList.remove("drag-over");
+      const rect = item.getBoundingClientRect();
+      if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+        targetIdx = idx;
+      }
+    });
+    if (items.length) {
+      const firstRect = items[0].getBoundingClientRect();
+      const lastRect = items[items.length - 1].getBoundingClientRect();
+      if (ev.clientY < firstRect.top) targetIdx = 0;
+      if (ev.clientY > lastRect.bottom) targetIdx = items.length - 1;
+    }
+    dragState.toIndex = targetIdx;
+    if (targetIdx !== dragState.fromIndex && items[targetIdx]) {
+      items[targetIdx].classList.add("drag-over");
+    }
+  });
+
+  const finishDrag = (ev) => {
+    if (!dragState || (ev && ev.pointerId !== dragState.pointerId)) return;
+    const { fromIndex, toIndex, li } = dragState;
+    li.classList.remove("dragging");
+    el.lobbyMemberList
+      .querySelectorAll(".drag-over")
+      .forEach((n) => n.classList.remove("drag-over"));
+    dragState = null;
+    if (fromIndex !== toIndex) {
+      executeAction({ kind: "reorder-seat", fromIndex, toIndex });
+    }
+  };
+  el.lobbyMemberList.addEventListener("pointerup", finishDrag);
+  el.lobbyMemberList.addEventListener("pointercancel", finishDrag);
 
   el.avatarPackTabs.addEventListener("click", (ev) => {
     const tab = ev.target.closest("button[data-pack-id]");
@@ -1480,7 +1790,10 @@ function bindEvents() {
   el.btnCreateRoom.addEventListener("click", async () => {
     try {
       profile.name = el.myNameInput.value.trim().slice(0, 12) || "房主";
+      netConfig.customWss = el.customWssInput.value.trim();
+      netConfig.forceRelay = el.forceRelayCheckbox.checked;
       saveProfile();
+      saveNetConfig();
       setupLanPeer("host");
       engine = new DrinkGameEngine({
         hostUid: profile.uid,
@@ -1496,11 +1809,11 @@ function bindEvents() {
       roomCode = code;
       el.roomCodeInput.value = code;
       try {
-        await navigator.clipboard.writeText(code);
+        await navigator.clipboard.writeText(buildShareUrl());
       } catch {
         // optional
       }
-      showToast(`房间 ${code} 已创建！把 4 位码发给好友即可进房`);
+      showToast(`房间 ${code} 已创建！邀请链接已复制，发给好友点击即进房`);
       render();
     } catch (err) {
       cleanupConnection();
@@ -1509,28 +1822,7 @@ function bindEvents() {
     }
   });
 
-  const doJoin = async () => {
-    const code = el.roomCodeInput.value.trim();
-    if (!code) {
-      showToast("请输入最多 4 位房间码");
-      el.roomCodeInput.focus();
-      return;
-    }
-    try {
-      profile.name = el.myNameInput.value.trim().slice(0, 12) || "派对玩家";
-      saveProfile();
-      setupLanPeer("guest");
-      render();
-      roomCode = await peer.joinRoom(code);
-      el.roomCodeInput.value = roomCode;
-      showToast(`正在加入房间 ${roomCode}...`);
-      render();
-    } catch (err) {
-      cleanupConnection();
-      showToast(err.message);
-      render();
-    }
-  };
+  const doJoin = () => joinRoomByCode(el.roomCodeInput.value);
 
   el.btnJoinRoom.addEventListener("click", doJoin);
   el.roomCodeInput.addEventListener("keydown", (ev) => {
@@ -1747,12 +2039,61 @@ function bindEvents() {
   });
 }
 
+async function joinRoomByCode(rawCode) {
+  const code = String(rawCode || "").trim();
+  if (!code) {
+    showToast("请输入最多 4 位房间码");
+    el.roomCodeInput.focus();
+    return;
+  }
+  try {
+    profile.name = el.myNameInput.value.trim().slice(0, 12) || profile.name || "派对玩家";
+    netConfig.customWss = el.customWssInput.value.trim();
+    netConfig.forceRelay = el.forceRelayCheckbox.checked;
+    saveProfile();
+    saveNetConfig();
+    setupLanPeer("guest");
+    render();
+    roomCode = await peer.joinRoom(code);
+    el.roomCodeInput.value = roomCode;
+    showToast(`正在加入房间 ${roomCode}...`);
+    render();
+  } catch (err) {
+    cleanupConnection();
+    showToast(err.message);
+    render();
+  }
+}
+
 async function init() {
   repoId = await resolveRepoId("./game.manifest.json");
   storage = new RepoStorage(repoId, SCHEMA_VERSION);
   loadProfile();
   bindEvents();
+
+  // Check shareable direct-join URL parameters (?room=4827&wss=...&relay=1)
+  const params = new URLSearchParams(location.search);
+  const inviteRoom = (params.get("room") || "").trim();
+  const inviteWss = (params.get("wss") || "").trim();
+  const inviteRelay = params.get("relay") === "1";
+
+  if (inviteWss) {
+    netConfig.customWss = inviteWss;
+    el.advancedNetDetails.open = true;
+  }
+  if (inviteRelay) {
+    netConfig.forceRelay = true;
+    el.advancedNetDetails.open = true;
+  }
+  if (inviteWss || inviteRelay) saveNetConfig();
+
   render();
+
+  if (inviteRoom) {
+    el.roomCodeInput.value = inviteRoom.slice(0, 4);
+    showToast(`🔗 检测到房间 #${inviteRoom.slice(0, 4)} 邀请链接，正在自动加入...`);
+    await joinRoomByCode(inviteRoom.slice(0, 4));
+  }
 }
 
 init();

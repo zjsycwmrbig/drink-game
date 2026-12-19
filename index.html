@@ -47,10 +47,10 @@
           <div id="avatar-picker" class="avatar-picker" aria-label="选择卡通头像"></div>
         </div>
 
-        <!-- 4-Digit Room Connection (Method 1) -->
+        <!-- 4-Digit Room Connection + Advanced Cross-Network WSS Mode -->
         <div class="card room-card">
           <div class="card-head">
-            <strong>局域网 4 位房间码</strong>
+            <strong>房间联机（4 位房间码）</strong>
             <div class="pill-group">
               <span id="lobby-lan-badge" class="pill pill-idle">未进房</span>
               <span id="lobby-transport-pill" class="pill pill-info hidden"></span>
@@ -77,16 +77,37 @@
                 加入房间
               </button>
             </div>
+
+            <details id="advanced-net-details" class="advanced-net">
+              <summary>⚙️ 高级跨网模式（自设 WSS 主机 · 支持异地联机）</summary>
+              <div class="advanced-net-body">
+                <input
+                  id="custom-wss-input"
+                  class="text-input mono-input"
+                  type="text"
+                  placeholder="留空用默认公有 WSS；或填 wss://你的主机:8084/mqtt"
+                  spellcheck="false"
+                />
+                <label class="toggle-row">
+                  <input id="force-relay-checkbox" type="checkbox" />
+                  <span>异地/跨网秒连（跳过局域网 P2P 探测，直走 WSS 中继）</span>
+                </label>
+                <p class="sub-hint">
+                  提示：即使不在同一局域网也能玩；分享链接会自动携带房间码与你的自定义 WSS 配置，好友点开即进房。
+                </p>
+              </div>
+            </details>
           </div>
 
           <div id="lobby-room-active" class="room-active hidden">
             <div class="room-code-banner">
               <div>
-                <span class="sub-hint">4 位房间码（告诉好友）</span>
+                <span class="sub-hint">4 位房间码（或直接分享链接）</span>
                 <strong id="lobby-room-code" class="big-code">----</strong>
               </div>
               <div class="btn-row">
-                <button id="btn-copy-code" class="btn btn-ghost btn-sm" type="button">复制</button>
+                <button id="btn-share-link" class="btn btn-accent btn-sm" type="button">🔗 分享链接</button>
+                <button id="btn-copy-code" class="btn btn-ghost btn-sm" type="button">复制码</button>
                 <button id="btn-leave-room" class="btn btn-danger btn-sm" type="button">退出</button>
               </div>
             </div>
@@ -103,8 +124,8 @@
               + 添加虚拟成员
             </button>
           </div>
-          <p class="sub-hint">
-            房主可点击成员改名或用 ↑↓ 调整环座顺序（#1 → #N 顺时针成环，与现实座次对齐）。
+          <p class="sub-hint" id="lobby-order-hint">
+            房主可按住左侧 ☰ 上下拖动排序（或点 ↑↓），将 #1 → #N 顺时针环座与现实座位对齐。
           </p>
 
           <div class="mini-ring-wrap round-table-wood">
@@ -142,6 +163,7 @@
             <span>余 <strong id="game-remaining">52</strong> 张</span>
           </div>
           <div class="topbar-right">
+            <button id="btn-game-share" class="icon-btn sm" type="button" title="复制分享链接">🔗</button>
             <button id="btn-game-stats" class="icon-btn sm" type="button" title="酒局战绩榜">🏆</button>
             <button id="btn-game-rules" class="icon-btn sm" type="button" title="牌面规则">📖</button>
             <button id="btn-game-sound" class="icon-btn sm" type="button" title="音效开关">🔊</button>
@@ -279,11 +301,16 @@
       </div>
     </div>
 
-    <!-- Dramatic 3D Card Draw / Penalty Spotlight Overlay -->
-    <div id="spotlight-overlay" class="spotlight-overlay hidden" role="status" aria-live="assertive">
+    <!-- Persistent Full-Screen Draw & Verdict Stage Overlay (Tap to minimize to Round Table) -->
+    <div id="spotlight-overlay" class="spotlight-overlay hidden" role="dialog" aria-modal="true">
       <div class="spotlight-rays"></div>
-      <div id="spotlight-content" class="spotlight-content"></div>
-      <span class="spotlight-dismiss">轻触任意处继续</span>
+      <div class="spotlight-panel">
+        <div id="spotlight-content" class="spotlight-content"></div>
+        <div id="spotlight-actions" class="spotlight-actions"></div>
+        <button id="btn-spotlight-minimize" class="btn btn-ghost btn-sm spotlight-min-btn" type="button">
+          收起到圆桌查看 ↘
+        </button>
+      </div>
     </div>
 
     <!-- Toast -->
