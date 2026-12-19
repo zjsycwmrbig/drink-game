@@ -12,8 +12,7 @@
   - 全员小游戏：`3 / 6 / 9` 逛三园（预设+自定义主题）、`7` 逢七过（选起始数字），全员同步进入主题状态并在下轮前结算断掉/出错者
 - **成员互动**：点击环上任意头像即可发互动道具（扔鸡蛋、敲一锤、扔番茄、敬一杯等），全员同步播放抛物线动画。
 
-## 技术文档
+## 在线游玩与技术文档
 
-完整架构设计、状态机、数据模型、联机协议与 UI 布局详见：[docs/TECHNICAL_DESIGN.md](./docs/TECHNICAL_DESIGN.md)。
-
-> 当前仓库已完成立项规划、规范配置与技术文档编写，待评审确认细节后进入正式代码实现与 GitHub Pages 上线。
+- **在线体验（手机 / 电脑均可）**：https://zjsycwmrbig.github.io/drink-game/
+- **技术设计文档**：[docs/TECHNICAL_DESIGN.md](./docs/TECHNICAL_DESIGN.md)
