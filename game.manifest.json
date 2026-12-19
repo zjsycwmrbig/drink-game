@@ -1,31 +1,33 @@
 {
   "manifestVersion": "1.0",
-  "id": "zjsycwmrbig/ai-games-template",
+  "id": "zjsycwmrbig/drink-game",
   "defaultLocale": "zh-CN",
   "locales": {
     "zh-CN": {
-      "name": "信号节点（模板示例）",
-      "summary": "基于 AI Games 模板构建的示例小游戏，演示仓库隔离本地存档、导入导出与局域网联机脚手架"
+      "name": "Drink Game · 扑克酒局环",
+      "summary": "手机端专属多人局域网扑克聚会游戏：环形卡通座次、52张牌全套玩法（逛三园/逢七过/小姐/精神病/捂鼻子/上厕所/免喝牌/K控酒量）与成员趣味互动"
     },
     "en-US": {
-      "name": "Signal Grid (Template Demo)",
-      "summary": "Starter mini-game demonstrating repo-scoped browser storage, save import/export, and LAN WebRTC helper"
+      "name": "Drink Game · Party Card Ring",
+      "summary": "Mobile-first multiplayer LAN party poker game with a cartoon player ring, full 52-card rule mapping, hand/status cards, and fun player interactions"
     }
   },
   "logo": "./assets/logo.svg",
   "entry": "./index.html",
   "modes": [
-    "singleplayer",
     "lan"
   ],
   "players": {
-    "min": 1,
-    "max": 2
+    "min": 2,
+    "max": 12
   },
   "tags": [
-    "template",
-    "puzzle",
-    "starter"
+    "party",
+    "cards",
+    "multiplayer",
+    "lan",
+    "mobile",
+    "social"
   ],
   "features": {
     "localSave": true,
@@ -33,7 +35,8 @@
     "cloudSave": false
   },
   "ai": {
-    "generatedBy": "template",
-    "engine": "vanilla-js"
+    "generatedBy": "antigravity",
+    "engine": "vanilla-js",
+    "promptSummary": "Mobile-first multiplayer LAN party card ring game with full 52-card rule mapping (A-K), hand cards, passive status cards (2/10), mini-games (3/6/9, 7), and avatar interactions"
   }
 }
