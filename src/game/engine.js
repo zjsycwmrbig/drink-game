@@ -46,8 +46,10 @@ export class DrinkGameEngine {
     this._deck = [];
     this._virtualCounter = 0;
     this._logSeq = 0;
+    this._recentActionIds = new Set();
 
     this.state = {
+      rev: 1,
       phase: "LOBBY", // LOBBY | TURN_READY | CARD_ACK | PICK_TARGET | MINIGAME_SETUP | MINIGAME_ACTIVE | K_CHOOSE_AMOUNT | PENALTY_RESOLVE | DECK_EMPTY
       deckNumber: 1,
       round: 1,
@@ -107,6 +109,25 @@ export class DrinkGameEngine {
     if (actorUid === ownerUid) return true;
     // Host can always act as fallback or control virtual players
     if (actorUid === this.hostUid) return true;
+    return false;
+  }
+
+  bumpRev() {
+    this.state.rev = (this.state.rev || 0) + 1;
+  }
+
+  /**
+   * Deduplicate retried / double-tapped actions during network lag.
+   * Returns true if this actionId was already processed.
+   */
+  isDuplicateAction(actionId) {
+    if (!actionId) return false;
+    if (this._recentActionIds.has(actionId)) return true;
+    this._recentActionIds.add(actionId);
+    if (this._recentActionIds.size > 120) {
+      const first = this._recentActionIds.values().next().value;
+      this._recentActionIds.delete(first);
+    }
     return false;
   }
 
@@ -466,10 +487,12 @@ export class DrinkGameEngine {
     }
 
     if (card.rank === "J" || card.rank === "Q") {
-      const step = card.rank === "J" ? -1 : +1;
+      // Facing inward around a clockwise (#1 -> #2 -> ... -> #N) round table:
+      // Left hand (J) = clockwise next seat (+1), Right hand (Q) = counterclockwise prev seat (-1).
+      const step = card.rank === "J" ? +1 : -1;
       const targetIdx = this._findNeighborIndex(this.state.turnIndex, step);
       const target = this.state.players[targetIdx];
-      const dirWord = card.rank === "J" ? "左侧" : "右侧";
+      const dirWord = card.rank === "J" ? "左手边" : "右手边";
       this.state.pendingPenalty = {
         id: makeId("pen"),
         sourceCard: card.rank,
@@ -484,7 +507,7 @@ export class DrinkGameEngine {
         card.rank === "J" ? "⬅️" : "➡️",
         `${current.name} 抽到 ${cardText} → ${dirWord}的 ${target.name} 接受惩罚（一杯）！`
       );
-      return { ok: true, fx: { kind: "penalty-alert", targetUid: target.uid, card } };
+      return { ok: true, fx: { kind: "penalty-alert", targetUid: target.uid, fromUid: current.uid, card } };
     }
 
     if (card.rank === "K") {
@@ -547,6 +570,7 @@ export class DrinkGameEngine {
       const cleanTopic = String(topic || "").trim().slice(0, 20);
       if (!cleanTopic) return { ok: false, error: "请输入或选择一个逛三园主题" };
       mg.topic = cleanTopic;
+      mg.startedAt = Date.now();
       this.state.phase = "MINIGAME_ACTIVE";
       this._addLog("🌳", `全员进入「逛三园」：主题【${cleanTopic}】（由 ${owner?.name} 发起）`);
       return { ok: true, fx: { kind: "minigame-start", type: "SAN_YUAN", topic: cleanTopic } };
@@ -555,6 +579,7 @@ export class DrinkGameEngine {
     if (mg.type === "SEVEN") {
       const num = Math.max(1, Math.min(999, Math.floor(Number(startNum) || 1)));
       mg.startNum = num;
+      mg.startedAt = Date.now();
       this.state.phase = "MINIGAME_ACTIVE";
       this._addLog("👏", `全员进入「逢七过」：从数字【${num}】开始报数，逢 7 或 7 的倍数拍手！`);
       return { ok: true, fx: { kind: "minigame-start", type: "SEVEN", startNum: num } };
@@ -848,6 +873,7 @@ export class DrinkGameEngine {
   getStateForViewer(viewerUid) {
     const isHostViewer = viewerUid === this.hostUid;
     return {
+      rev: this.state.rev,
       phase: this.state.phase,
       deckNumber: this.state.deckNumber,
       round: this.state.round,
@@ -869,7 +895,7 @@ export class DrinkGameEngine {
               : null,
           }
         : null,
-      logs: this.state.logs.slice(0, MAX_LOGS),
+      logs: this.state.logs.slice(0, 25),
       players: this.state.players.map((p) => {
         const canSeeHand = p.uid === viewerUid || (isHostViewer && p.isVirtual);
         return {

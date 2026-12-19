@@ -13,11 +13,17 @@ import {
 } from "./game/cards.js";
 import {
   AVATARS,
+  AVATAR_PACKS,
+  getAvatarById,
   renderAvatarSVG,
   renderPlayingCardHTML,
 } from "./game/avatars.js";
 import { DrinkGameEngine } from "./game/engine.js";
-import { launchProjectileFX, renderRingSeats } from "./ui/ring-view.js";
+import {
+  launchProjectileFX,
+  renderOrbitOverlay,
+  renderRingSeats,
+} from "./ui/ring-view.js";
 import { SoundFX } from "./ui/sfx.js";
 
 const SCHEMA_VERSION = 1;
@@ -42,6 +48,7 @@ const el = {
   btnLobbyRules: document.getElementById("btn-lobby-rules"),
   btnLobbySound: document.getElementById("btn-lobby-sound"),
   myNameInput: document.getElementById("my-name-input"),
+  avatarPackTabs: document.getElementById("avatar-pack-tabs"),
   avatarPicker: document.getElementById("avatar-picker"),
   lobbyLanBadge: document.getElementById("lobby-lan-badge"),
   lobbyTransportPill: document.getElementById("lobby-transport-pill"),
@@ -59,6 +66,7 @@ const el = {
   lobbyCount: document.getElementById("lobby-count"),
   btnAddVirtual: document.getElementById("btn-add-virtual"),
   lobbyRingSeats: document.getElementById("lobby-ring-seats"),
+  lobbyOrbitSvg: document.getElementById("lobby-orbit-svg"),
   lobbyMemberList: document.getElementById("lobby-member-list"),
   btnStartGame: document.getElementById("btn-start-game"),
   guestWaitHint: document.getElementById("guest-wait-hint"),
@@ -76,6 +84,11 @@ const el = {
   statusLady: document.getElementById("status-lady"),
   statusPsycho: document.getElementById("status-psycho"),
   statusKingAmt: document.getElementById("status-king-amt"),
+  verdictBar: document.getElementById("verdict-bar"),
+  verdictAvatar: document.getElementById("verdict-avatar"),
+  verdictTitle: document.getElementById("verdict-title"),
+  verdictSub: document.getElementById("verdict-sub"),
+  verdictTimer: document.getElementById("verdict-timer"),
   minigameBanner: document.getElementById("minigame-banner"),
   minigameTitle: document.getElementById("minigame-title"),
   minigameDetail: document.getElementById("minigame-detail"),
@@ -85,6 +98,7 @@ const el = {
   btnNoseAction: document.getElementById("btn-nose-action"),
 
   gameArena: document.getElementById("game-arena"),
+  gameOrbitSvg: document.getElementById("game-orbit-svg"),
   gameRingSeats: document.getElementById("game-ring-seats"),
   turnPill: document.getElementById("turn-pill"),
   centerCardSlot: document.getElementById("center-card-slot"),
@@ -115,6 +129,8 @@ const el = {
   sheetTitle: document.getElementById("sheet-title"),
   sheetClose: document.getElementById("sheet-close"),
   sheetBody: document.getElementById("sheet-body"),
+  spotlightOverlay: document.getElementById("spotlight-overlay"),
+  spotlightContent: document.getElementById("spotlight-content"),
   toast: document.getElementById("toast"),
 };
 
@@ -128,9 +144,10 @@ let engine = null; // non-null only on Host
 let profile = {
   uid: makeUid(),
   name: "派对玩家",
-  avatarId: "cat",
+  avatarId: "z_dragon",
 };
 
+let activeAvatarPack = "zodiac";
 let role = "none"; // "none" | "host" | "guest"
 let roomCode = "";
 let lanStatus = "idle"; // "idle" | "connecting" | "waiting" | "connected"
@@ -141,7 +158,11 @@ let viewState = null; // Public/viewer-scoped state rendered on UI
 let activeLadyPrompt = null; // { penaltyId, ladyUid, victimName, amountLabel, cups }
 let lastInteractTs = 0;
 let toastTimer = null;
+let spotlightTimer = null;
 let lastRenderedCardId = null;
+let lastAppliedRev = 0;
+let actionLockUntil = 0;
+let verdictTickTimer = null;
 
 function showToast(msg) {
   el.toast.textContent = msg;
@@ -173,16 +194,33 @@ function loadProfile() {
     if (saved.name) profile.name = saved.name;
     if (saved.avatarId) profile.avatarId = saved.avatarId;
   } else {
-    profile.avatarId = AVATARS[Math.floor(Math.random() * AVATARS.length)].id;
+    profile.avatarId = AVATARS[Math.floor(Math.random() * 12)].id;
     saveProfile();
   }
+  activeAvatarPack = getAvatarById(profile.avatarId).pack || "zodiac";
+}
+
+function showSpotlight(htmlContent, durationMs = 1750) {
+  el.spotlightContent.innerHTML = htmlContent;
+  el.spotlightOverlay.classList.remove("hidden");
+  clearTimeout(spotlightTimer);
+  spotlightTimer = setTimeout(() => {
+    el.spotlightOverlay.classList.add("hidden");
+  }, durationMs);
+}
+
+function hideSpotlight() {
+  clearTimeout(spotlightTimer);
+  el.spotlightOverlay.classList.add("hidden");
 }
 
 // ==================== HOST SYNC & ACTION DISPATCH ====================
 
 function syncAllFromHost() {
   if (role !== "host" || !engine) return;
+  engine.bumpRev();
   viewState = engine.getStateForViewer(profile.uid);
+  lastAppliedRev = viewState.rev || 0;
   if (peer) {
     for (const p of engine.state.players) {
       if (!p.isHost && !p.isVirtual && p.peerId) {
@@ -217,16 +255,32 @@ function deliverLadyPromptFromHost(ladyPrompt) {
   }
 }
 
+const NON_LOCKED_ACTIONS = new Set(["interact", "update-profile"]);
+
 function executeAction(action) {
+  if (!action || !action.kind) return;
+  // Prevent accidental double-taps during network lag (eliminates stale phase errors)
+  if (!NON_LOCKED_ACTIONS.has(action.kind)) {
+    const now = Date.now();
+    if (now < actionLockUntil) {
+      return;
+    }
+    actionLockUntil = now + (role === "guest" ? 900 : 280);
+  }
+  const enriched = {
+    ...action,
+    actionId: `act_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+  };
   if (role === "host" && engine) {
-    processHostAction(profile.uid, action);
+    processHostAction(profile.uid, enriched);
   } else if (role === "guest" && peer) {
-    peer.send({ type: "action", uid: profile.uid, action });
+    peer.send({ type: "action", uid: profile.uid, action: enriched });
   }
 }
 
 function processHostAction(senderUid, action) {
   if (!engine || !action || !action.kind) return;
+  if (engine.isDuplicateAction(action.actionId)) return;
   let res = { ok: false, error: "未知指令" };
 
   switch (action.kind) {
@@ -345,17 +399,53 @@ function processHostAction(senderUid, action) {
 
 function handleFxEvent(fx) {
   if (!fx) return;
-  if (fx.kind === "card-draw") {
+  if (fx.kind === "card-draw" && fx.card) {
     sfx.cardFlip();
+    const rule = CARD_RULES[fx.card.rank];
+    const drawer = viewState?.players?.find((p) => p.uid === viewState.currentCard?.drawnByUid);
+    const drawerName = drawer ? `${drawer.name} 抽到了` : "抽到了";
+    showSpotlight(
+      `
+        ${renderPlayingCardHTML(fx.card, rule, { large: true })}
+        <div class="spotlight-headline">${escapeHtml(drawerName)} ${fx.card.symbol}${fx.card.rank} · ${escapeHtml(rule?.title || "")}</div>
+        <div class="spotlight-desc">${escapeHtml(rule?.desc || "")}</div>
+      `,
+      1850
+    );
   } else if (fx.kind === "penalty-alert") {
     sfx.penalty();
-    if (fx.targetUid === profile.uid) vibrate([120, 60, 120]);
+    if (fx.targetUid === profile.uid) vibrate([140, 60, 140, 60, 180]);
+    const victim = viewState?.players?.find((p) => p.uid === fx.targetUid);
+    const pen = viewState?.activeInterrupt?.penalty || viewState?.pendingPenalty;
+    if (victim && pen) {
+      const cardMarkup = fx.card
+        ? renderPlayingCardHTML(fx.card, CARD_RULES[fx.card.rank], { large: false })
+        : "";
+      showSpotlight(
+        `
+          ${cardMarkup}
+          <div class="spotlight-victim-avatar">${renderAvatarSVG(victim.avatarId, { dizzy: true })}</div>
+          <div class="spotlight-headline">🍺 轮到 ${escapeHtml(victim.name)} 喝【${escapeHtml(pen.amount?.label || "一杯")}】！</div>
+          <div class="spotlight-desc">${escapeHtml(pen.reason || "")}</div>
+        `,
+        2100
+      );
+    }
   } else if (fx.kind === "dodge-four") {
     sfx.dodge();
+    const victim = viewState?.players?.find((p) => p.uid === fx.targetUid);
+    showToast(`🛡️ ${victim?.name || "玩家"} 打出免喝牌 (4)，成功逃过一劫！`);
   } else if (fx.kind === "nose-alarm") {
     sfx.alarm();
-    vibrate([150, 80, 150, 80, 200]);
-    showToast("👃 捂鼻子警报！快捂鼻子！");
+    vibrate([150, 80, 150, 80, 220]);
+    showSpotlight(
+      `
+        <div style="font-size:4rem;">👃</div>
+        <div class="spotlight-headline">捂鼻子警报！！</div>
+        <div class="spotlight-desc">快捂鼻子！最后一个没捂的人喝一杯！</div>
+      `,
+      1700
+    );
   } else if (fx.kind === "psycho-caught") {
     sfx.psycho();
     if (fx.toUid === profile.uid) {
@@ -389,6 +479,10 @@ function cleanupConnection() {
   lanDiagNote = "";
   viewState = null;
   activeLadyPrompt = null;
+  lastAppliedRev = 0;
+  actionLockUntil = 0;
+  document.body.classList.remove("self-penalized");
+  hideSpotlight();
   closeSheet();
 }
 
@@ -481,6 +575,12 @@ function setupLanPeer(targetRole) {
         cleanupConnection();
         render();
       } else if (msg.type === "state-sync" && msg.state) {
+        const incomingRev = Number(msg.state.rev) || 0;
+        if (incomingRev && incomingRev < lastAppliedRev) {
+          return; // Ignore out-of-order stale snapshot during lag
+        }
+        lastAppliedRev = incomingRev;
+        actionLockUntil = 0; // Release pending action lock immediately on fresh state
         viewState = msg.state;
         render();
       } else if (msg.type === "fx-event" && msg.fx) {
@@ -810,8 +910,20 @@ function openLeaderboardSheet() {
 // ==================== RENDERING ====================
 
 function renderAvatarPicker() {
-  el.avatarPicker.innerHTML = AVATARS.map(
-    (a) => `
+  el.avatarPackTabs.innerHTML = AVATAR_PACKS.map(
+    (pk) => `
+      <button
+        class="pack-tab ${pk.id === activeAvatarPack ? "active" : ""}"
+        type="button"
+        data-pack-id="${pk.id}"
+      >${pk.label}</button>
+    `
+  ).join("");
+
+  const list = AVATARS.filter((a) => a.pack === activeAvatarPack);
+  el.avatarPicker.innerHTML = list
+    .map(
+      (a) => `
       <button
         class="avatar-opt ${a.id === profile.avatarId ? "selected" : ""}"
         type="button"
@@ -821,7 +933,8 @@ function renderAvatarPicker() {
         <span>${a.label}</span>
       </button>
     `
-  ).join("");
+    )
+    .join("");
 }
 
 function renderLobby() {
@@ -876,9 +989,9 @@ function renderLobby() {
   el.btnStartGame.disabled = viewState.players.length < 2;
   el.guestWaitHint.classList.toggle("hidden", isHost);
 
+  renderOrbitOverlay(el.lobbyOrbitSvg, viewState, { isLobby: true });
   renderRingSeats(el.lobbyRingSeats, viewState, {
     myUid: profile.uid,
-    isHost,
     isLobby: true,
   });
 
@@ -993,16 +1106,98 @@ function renderGameTable() {
     }
   }
 
-  // Active penalty highlight UID on ring
+  // Active penalty & decision-maker identification for Dynamic Verdict Bar & Orbit Beam
   const activePen = intr?.penalty || viewState.pendingPenalty;
   const activePenaltyUid = activePen ? activePen.targetUid : null;
+  const activePenaltyLabel = activePen?.amount?.label || "一杯";
 
-  // Render Cartoon Ring
-  renderRingSeats(el.gameRingSeats, viewState, {
-    myUid: profile.uid,
-    isHost,
+  let decidingUid = null;
+  let verdictMode = null; // "penalty" | "waiting" | null
+  let verdictTitle = "";
+  let verdictSub = "";
+  let verdictStartTs = null;
+
+  if (intr && !intr.penalty) {
+    decidingUid = intr.actorUid;
+    const actor = viewState.players.find((p) => p.uid === intr.actorUid);
+    verdictMode = "waiting";
+    verdictTitle = `👃 等待 ${actor?.name || ""} 裁定谁没捂鼻子...`;
+    verdictSub = "5 号捂鼻子警报进行中！快点选最慢的人";
+    verdictStartTs = intr.startedAt || null;
+  } else if (activePen) {
+    const victim = viewState.players.find((p) => p.uid === activePen.targetUid);
+    verdictMode = "penalty";
+    verdictTitle = `🍺 轮到 ${victim?.name || ""} 喝【${activePenaltyLabel}】！`;
+    verdictSub = activePen.canUseFour
+      ? `${activePen.reason} · TA 可打出 4 号免喝牌！`
+      : activePen.reason;
+  } else if (viewState.phase === "PICK_TARGET") {
+    decidingUid = viewState.currentCard?.drawnByUid || currentP?.uid;
+    const actor = viewState.players.find((p) => p.uid === decidingUid);
+    verdictMode = "waiting";
+    verdictTitle = `🎯 等待 ${actor?.name || ""} 指定谁来喝...`;
+    verdictSub = "A 指定喝 · 屏息等待点名中";
+  } else if (viewState.phase === "MINIGAME_SETUP") {
+    decidingUid = viewState.activeMinigame?.ownerUid || currentP?.uid;
+    const actor = viewState.players.find((p) => p.uid === decidingUid);
+    const isSeven = viewState.activeMinigame?.type === "SEVEN";
+    verdictMode = "waiting";
+    verdictTitle = isSeven
+      ? `👏 等待 ${actor?.name || ""} 设定逢七过起始数...`
+      : `🌳 等待 ${actor?.name || ""} 选定逛三园主题...`;
+    verdictSub = "设定完毕后全员同步开玩";
+  } else if (viewState.phase === "MINIGAME_ACTIVE" && mg) {
+    decidingUid = mg.ownerUid;
+    const owner = viewState.players.find((p) => p.uid === mg.ownerUid);
+    verdictMode = "waiting";
+    verdictTitle =
+      mg.type === "SAN_YUAN"
+        ? `🌳 逛三园【${mg.topic}】火热接龙中...`
+        : `👏 逢七过【从 ${mg.startNum} 开始】报数中...`;
+    verdictSub = `分出胜负后由 ${owner?.name || ""} 或房主点选断掉者`;
+    verdictStartTs = mg.startedAt || null;
+  } else if (viewState.phase === "K_CHOOSE_AMOUNT") {
+    decidingUid = viewState.currentCard?.drawnByUid || currentP?.uid;
+    const actor = viewState.players.find((p) => p.uid === decidingUid);
+    verdictMode = "waiting";
+    verdictTitle = `👑 等待国王 ${actor?.name || ""} 指定下张 K 酒量...`;
+    verdictSub = `当前需自饮【${viewState.statuses.nextKingAmount?.label || "半杯"}】`;
+  }
+
+  // Screen edge pulse when YOU are currently penalized
+  document.body.classList.toggle("self-penalized", activePenaltyUid === profile.uid);
+
+  // Render Dynamic Verdict / Penalty Spotlight Bar
+  el.verdictBar.classList.toggle("hidden", !verdictMode);
+  el.verdictBar.classList.toggle("verdict-penalty", verdictMode === "penalty");
+  if (verdictMode) {
+    const focusUid = activePenaltyUid || decidingUid;
+    const focusP = viewState.players.find((p) => p.uid === focusUid);
+    el.verdictAvatar.innerHTML = focusP
+      ? renderAvatarSVG(focusP.avatarId, {
+          dizzy: verdictMode === "penalty",
+          excited: verdictMode === "waiting",
+        })
+      : "";
+    el.verdictTitle.textContent = verdictTitle;
+    el.verdictSub.textContent = verdictSub;
+    updateVerdictTimer(verdictStartTs);
+  } else {
+    updateVerdictTimer(null);
+  }
+
+  // Render Round Table Orbit & Dynamic Beam + Cartoon Ring Seats
+  renderOrbitOverlay(el.gameOrbitSvg, viewState, {
     isLobby: false,
     activePenaltyUid,
+    decidingUid,
+  });
+  renderRingSeats(el.gameRingSeats, viewState, {
+    myUid: profile.uid,
+    isLobby: false,
+    activePenaltyUid,
+    activePenaltyLabel,
+    decidingUid,
   });
 
   // Center Table Card & Actions
@@ -1189,12 +1384,34 @@ function renderCenterControls(currentP, isHost) {
   }
 }
 
+function formatElapsed(startTs) {
+  const sec = Math.max(0, Math.floor((Date.now() - startTs) / 1000));
+  const mm = String(Math.floor(sec / 60)).padStart(2, "0");
+  const ss = String(sec % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+}
+
+function updateVerdictTimer(startTs) {
+  clearInterval(verdictTickTimer);
+  if (!startTs) {
+    el.verdictTimer.classList.add("hidden");
+    return;
+  }
+  el.verdictTimer.classList.remove("hidden");
+  el.verdictTimer.textContent = formatElapsed(startTs);
+  verdictTickTimer = setInterval(() => {
+    el.verdictTimer.textContent = formatElapsed(startTs);
+  }, 1000);
+}
+
 function render() {
   const soundIcon = sfx.enabled ? "🔊" : "🔇";
   el.btnLobbySound.textContent = soundIcon;
   el.btnGameSound.textContent = soundIcon;
 
   if (!viewState || viewState.phase === "LOBBY") {
+    document.body.classList.remove("self-penalized");
+    updateVerdictTimer(null);
     renderLobby();
   } else {
     renderGameTable();
@@ -1218,6 +1435,14 @@ function bindEvents() {
   el.sheetClose.addEventListener("click", closeSheet);
   el.sheetBackdrop.addEventListener("click", (ev) => {
     if (ev.target === el.sheetBackdrop) closeSheet();
+  });
+  el.spotlightOverlay.addEventListener("click", hideSpotlight);
+
+  el.avatarPackTabs.addEventListener("click", (ev) => {
+    const tab = ev.target.closest("button[data-pack-id]");
+    if (!tab) return;
+    activeAvatarPack = tab.dataset.packId;
+    renderAvatarPicker();
   });
 
   // Profile name & avatar

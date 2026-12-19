@@ -1,10 +1,5 @@
 /**
- * Cartoon Ring Arena Renderer & Parabolic Interaction FX
- *
- * Places 2..12 players smoothly around an elliptical ring (seat #1 at 12 o'clock,
- * progressing clockwise) with clear turn halos, host crowns, status badges,
- * a dedicated "talked to Psycho (10)" button next to the Psycho avatar, and
- * animated flying projectiles (egg, hammer, tomato, cheers, clap).
+ * Upgraded Cartoon Round-Table Ring Arena Renderer, Dynamic SVG Orbit/Beams & Parabolic FX
  */
 
 import { INTERACTIONS } from "../game/cards.js";
@@ -19,20 +14,92 @@ function escapeHtml(str) {
 }
 
 export function computeRingPosition(index, total) {
-  // Angle 0 at top (12 o'clock), going clockwise
+  // Seat #1 at 12 o'clock (angle = 0), advancing clockwise
   const angle = (index / Math.max(1, total)) * Math.PI * 2;
-  // Slightly wider horizontal radius on mobile portrait to leave space in center
-  const rx = total <= 4 ? 41 : total <= 8 ? 42.5 : 43.5;
-  const ry = total <= 4 ? 40 : total <= 8 ? 41.5 : 42.5;
+  const rx = total <= 4 ? 40 : total <= 8 ? 41.5 : 42.5;
+  const ry = total <= 4 ? 39.5 : total <= 8 ? 41 : 42;
   const x = 50 + rx * Math.sin(angle);
   const y = 50 - ry * Math.cos(angle);
-  return { x, y };
+  return { x, y, angle };
+}
+
+/**
+ * Render animated SVG orbit track + glowing pointer beam from center table
+ * to the active turn / deciding / penalized seat.
+ */
+export function renderOrbitOverlay(
+  svgEl,
+  state,
+  { isLobby = false, activePenaltyUid = null, decidingUid = null } = {}
+) {
+  if (!svgEl) return;
+  const players = state.players || [];
+  const total = players.length;
+
+  let targetIdx = -1;
+  let beamClass = "beam-turn";
+  if (!isLobby && total > 0) {
+    if (activePenaltyUid) {
+      targetIdx = players.findIndex((p) => p.uid === activePenaltyUid);
+      beamClass = "beam-penalty";
+    } else if (decidingUid) {
+      targetIdx = players.findIndex((p) => p.uid === decidingUid);
+      beamClass = "beam-decide";
+    } else {
+      targetIdx = state.turnIndex;
+      beamClass = "beam-turn";
+    }
+  }
+
+  let beamMarkup = "";
+  if (targetIdx >= 0 && targetIdx < total) {
+    const pos = computeRingPosition(targetIdx, total);
+    // Stop beam slightly before the avatar center
+    const dx = pos.x - 50;
+    const dy = pos.y - 50;
+    const dist = Math.hypot(dx, dy) || 1;
+    const endX = 50 + (dx / dist) * (dist - 8);
+    const endY = 50 + (dy / dist) * (dist - 8);
+    const startX = 50 + (dx / dist) * 14;
+    const startY = 50 + (dy / dist) * 14;
+    beamMarkup = `
+      <line
+        class="orbit-beam ${beamClass}"
+        x1="${startX.toFixed(1)}"
+        y1="${startY.toFixed(1)}"
+        x2="${endX.toFixed(1)}"
+        y2="${endY.toFixed(1)}"
+      />
+      <circle
+        class="orbit-beam-dot ${beamClass}"
+        cx="${endX.toFixed(1)}"
+        cy="${endY.toFixed(1)}"
+        r="2.1"
+      />
+    `;
+  }
+
+  // Subtle directional chevrons along the elliptical table track (clockwise)
+  svgEl.innerHTML = `
+    <ellipse cx="50" cy="50" rx="41" ry="40" class="orbit-ring-glow" />
+    <ellipse cx="50" cy="50" rx="41" ry="40" class="orbit-ring-dash" />
+    <ellipse cx="50" cy="50" rx="35.5" ry="34.5" class="orbit-inner-filigree" />
+    <path d="M 79 21 L 83 25 L 77 27" class="orbit-arrow" />
+    <path d="M 21 79 L 17 75 L 23 73" class="orbit-arrow" />
+    ${beamMarkup}
+  `;
 }
 
 export function renderRingSeats(
   container,
   state,
-  { myUid, isHost, isLobby = false, activePenaltyUid = null }
+  {
+    myUid,
+    isLobby = false,
+    activePenaltyUid = null,
+    activePenaltyLabel = "",
+    decidingUid = null,
+  }
 ) {
   const players = state.players || [];
   const total = players.length;
@@ -51,6 +118,7 @@ export function renderRingSeats(
       const isLady = ladyUid === p.uid;
       const isPsycho = psychoUid === p.uid;
       const isPenalized = activePenaltyUid === p.uid;
+      const isDeciding = !isPenalized && decidingUid === p.uid;
       const showPsychoBtn = !isLobby && isPsycho && myUid !== p.uid;
 
       const classes = [
@@ -60,6 +128,7 @@ export function renderRingSeats(
         p.inToilet ? "in-toilet" : "",
         !p.online ? "is-offline" : "",
         isPenalized ? "is-penalized" : "",
+        isDeciding ? "is-deciding" : "",
       ]
         .filter(Boolean)
         .join(" ");
@@ -80,8 +149,20 @@ export function renderRingSeats(
           ? `<span class="seat-drink-pill">🍺${drinkCount}</span>`
           : "";
 
-      const turnTag = isTurn ? `<span class="turn-chip">轮到TA</span>` : "";
-      const penaltyTag = isPenalized ? `<span class="penalty-chip">喝!</span>` : "";
+      let topChip = "";
+      if (isPenalized) {
+        topChip = `<span class="penalty-chip">🍺 喝${escapeHtml(activePenaltyLabel || "一杯")}!</span>`;
+      } else if (isDeciding) {
+        topChip = `<span class="decide-chip">⚡ 裁定中...</span>`;
+      } else if (isTurn) {
+        topChip = `<span class="turn-chip">🎲 轮到TA</span>`;
+      }
+
+      const shockwave = isPenalized
+        ? `<span class="penalty-shockwave" aria-hidden="true"></span>`
+        : isDeciding
+        ? `<span class="decide-radar" aria-hidden="true"></span>`
+        : "";
 
       const psychoActionBtn = showPsychoBtn
         ? `<button class="psycho-talk-btn" type="button" data-psycho-uid="${escapeHtml(
@@ -95,19 +176,19 @@ export function renderRingSeats(
           data-seat-uid="${escapeHtml(p.uid)}"
           style="left: ${x.toFixed(2)}%; top: ${y.toFixed(2)}%;"
         >
-          ${turnTag}
-          ${penaltyTag}
+          ${topChip}
           <button
             class="seat-avatar-btn"
             type="button"
             data-avatar-uid="${escapeHtml(p.uid)}"
             aria-label="${escapeHtml(p.name)}"
           >
+            ${shockwave}
             <span class="seat-num">#${idx + 1}</span>
             ${renderAvatarSVG(p.avatarId, {
               sleepy: p.inToilet,
               dizzy: isPenalized || isPsycho,
-              excited: isTurn,
+              excited: isTurn || isDeciding,
             })}
             ${drinkBadge}
           </button>
@@ -162,7 +243,6 @@ export function launchProjectileFX(arenaEl, fxLayerEl, fromUid, toUid, kind) {
       requestAnimationFrame(step);
     } else {
       proj.remove();
-      // Hit burst & target shake
       const burst = document.createElement("div");
       burst.className = "impact-burst";
       burst.textContent = item.emoji;

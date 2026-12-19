@@ -128,7 +128,7 @@ export const CARD_RULES = {
     short: "左侧邻座受罚",
     category: "auto",
     badge: "⬅️ 左边",
-    desc: "环上位于抽牌者左侧（逆时针前一位在环成员）喝酒。",
+    desc: "面朝圆桌时位于抽牌者左手边（顺时针下一位在环成员）喝酒。",
   },
   Q: {
     rank: "Q",
@@ -136,7 +136,7 @@ export const CARD_RULES = {
     short: "右侧邻座受罚",
     category: "auto",
     badge: "➡️ 右边",
-    desc: "环上位于抽牌者右侧（顺时针后一位在环成员）喝酒。",
+    desc: "面朝圆桌时位于抽牌者右手边（逆时针上一位在环成员）喝酒。",
   },
   K: {
     rank: "K",

@@ -28,11 +28,11 @@
           </div>
         </header>
 
-        <!-- My Profile -->
+        <!-- My Profile (3 Avatar Packs: Zodiac / Horoscope / Pets) -->
         <div class="card profile-card">
           <div class="card-head">
             <strong>我的形象</strong>
-            <span class="sub-hint">挑一个卡通头像与昵称</span>
+            <span class="sub-hint">36 套卡通形象任选</span>
           </div>
           <div class="profile-input-row">
             <input
@@ -43,6 +43,7 @@
               placeholder="输入你的昵称..."
             />
           </div>
+          <div id="avatar-pack-tabs" class="avatar-pack-tabs" role="tablist"></div>
           <div id="avatar-picker" class="avatar-picker" aria-label="选择卡通头像"></div>
         </div>
 
@@ -106,9 +107,10 @@
             房主可点击成员改名或用 ↑↓ 调整环座顺序（#1 → #N 顺时针成环，与现实座次对齐）。
           </p>
 
-          <div class="mini-ring-wrap">
-            <div class="ring-track-circle"></div>
-            <div class="ring-cw-mark">↻ 顺时针</div>
+          <div class="mini-ring-wrap round-table-wood">
+            <div class="round-table-felt"></div>
+            <svg id="lobby-orbit-svg" class="ring-orbit-svg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+            <div class="ring-cw-mark">↻ 顺时针 · 左J右Q</div>
             <div id="lobby-ring-seats" class="ring-seats"></div>
           </div>
 
@@ -163,6 +165,17 @@
           </div>
         </div>
 
+        <!-- Dynamic Waiting-for-Verdict / Penalty Spotlight Bar -->
+        <div id="verdict-bar" class="verdict-bar hidden" aria-live="polite">
+          <div class="verdict-shimmer"></div>
+          <div id="verdict-avatar" class="verdict-avatar"></div>
+          <div class="verdict-info">
+            <strong id="verdict-title">正在等待裁定...</strong>
+            <span id="verdict-sub">请稍候</span>
+          </div>
+          <span id="verdict-timer" class="verdict-timer hidden">00:00</span>
+        </div>
+
         <!-- Global Minigame Active Banner (3/6/9 or 7) -->
         <div id="minigame-banner" class="alert-banner banner-minigame hidden">
           <div class="banner-text">
@@ -185,10 +198,10 @@
           </button>
         </div>
 
-        <!-- Central Cartoon Ring Arena -->
-        <main id="game-arena" class="ring-arena">
-          <div class="ring-track-circle"></div>
-          <div class="ring-cw-indicator">↻</div>
+        <!-- Central Lush Round Table Arena -->
+        <main id="game-arena" class="ring-arena round-table-wood">
+          <div class="round-table-felt"></div>
+          <svg id="game-orbit-svg" class="ring-orbit-svg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
           <div id="game-ring-seats" class="ring-seats"></div>
 
           <!-- Center Card Table -->
@@ -264,6 +277,13 @@
         </div>
         <div id="sheet-body" class="sheet-body"></div>
       </div>
+    </div>
+
+    <!-- Dramatic 3D Card Draw / Penalty Spotlight Overlay -->
+    <div id="spotlight-overlay" class="spotlight-overlay hidden" role="status" aria-live="assertive">
+      <div class="spotlight-rays"></div>
+      <div id="spotlight-content" class="spotlight-content"></div>
+      <span class="spotlight-dismiss">轻触任意处继续</span>
     </div>
 
     <!-- Toast -->
